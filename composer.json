@@ -85,6 +85,6 @@
         "test:integration:filter": "Runs integration tests matching a pattern.",
         "test:setup": "Sets up a database for use with integration tests. Execute this only once."
     },
-    "minimum-stability": "beta",
+    "minimum-stability": "dev",
     "prefer-stable": true
 }
