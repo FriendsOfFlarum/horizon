@@ -13,6 +13,7 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\ReadsRouteParameters;
 use Illuminate\Support\Collection;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -23,6 +24,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class TagMonitoring implements RequestHandlerInterface
 {
+    use ReadsRouteParameters;
+
     public function __construct(
         public TagRepository $tags,
         public JobRepository $jobs
@@ -31,7 +34,7 @@ class TagMonitoring implements RequestHandlerInterface
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $tag = $request->getQueryParams()['tag'];
+        $tag = $this->routeParameter($request, 'tag');
 
         $jobIds = $this->tags->paginate(
             $tag,

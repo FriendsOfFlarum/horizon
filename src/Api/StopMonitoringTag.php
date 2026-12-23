@@ -13,25 +13,28 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\ReadsRouteParameters;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Laravel\Horizon\Jobs\StopMonitoringTag as StopMonitoringTagJob;
-use Laravel\Horizon\RedisQueue;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 class StopMonitoringTag implements RequestHandlerInterface
 {
+    use ReadsRouteParameters;
+
     public function __construct(
-        public RedisQueue $queue
+        public Dispatcher $bus
     ) {
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $tag = $request->getParsedBody()['tag'];
+        $tag = $this->routeParameter($request, 'tag');
 
-        $this->queue->push(new StopMonitoringTagJob($tag));
+        $this->bus->dispatch(new StopMonitoringTagJob($tag));
 
         return new EmptyResponse();
     }

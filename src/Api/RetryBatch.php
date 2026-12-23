@@ -13,9 +13,9 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\ReadsRouteParameters;
 use Illuminate\Bus\BatchRepository;
-use Illuminate\Contracts\Queue\Queue;
-use Illuminate\Support\Arr;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Jobs\RetryFailedJob;
@@ -25,18 +25,22 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class RetryBatch implements RequestHandlerInterface
 {
+    use ReadsRouteParameters;
+
     public function __construct(
         public JobRepository $jobs,
         public BatchRepository $batches,
-        public Queue $queue
+        public Dispatcher $bus
     ) {
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $id = Arr::get($request->getQueryParams(), 'id');
+        $batch = $this->batches->find($this->routeParameter($request, 'id'));
 
-        $batch = $this->batches->find($id);
+        if (!$batch) {
+            return new EmptyResponse();
+        }
 
         $this->jobs->getJobs($batch->failedJobIds)
             ->reject(function ($job) {
@@ -44,7 +48,7 @@ class RetryBatch implements RequestHandlerInterface
 
                 return isset($payload->retry_of);
             })->each(function ($job) {
-                $this->queue->push(new RetryFailedJob($job->id));
+                $this->bus->dispatch(new RetryFailedJob($job->id));
             });
 
         return new EmptyResponse();

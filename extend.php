@@ -35,23 +35,23 @@ return [
         ->default('fof-horizon.trim.recent_failed', 10080)
         ->default('fof-horizon.trim.failed', 10080)
         ->default('fof-horizon.trim.monitored', 10080)
-        ->default('fof-horizon.memory_limit', 128),
+        ->default('fof-horizon.memory_limit', 128)
+        ->default('fof-horizon.email_concurrency', ''),
 
     (new Flarum\ServiceProvider())
         ->register(Providers\HorizonServiceProvider::class),
 
-    // Restart the Horizon master when an extension is toggled, so a changed
-    // supervisor layout (e.g. a newly routed queue) takes effect without a
-    // manual horizon:terminate. Core already restarts the queue workers on
-    // these events; this mirrors that at the master level.
+    // Core restarts the queue workers on these events; the master has to be
+    // restarted as well to read its configuration again.
     (new Flarum\Event())
-        ->subscribe(Listeners\RestartOnExtensionToggle::class),
+        ->subscribe(Listeners\RestartOnExtensionToggle::class)
+        ->subscribe(Listeners\RestartOnSettingsChange::class),
 
     (new Flarum\Console())
         ->command(Laravel\HorizonCommand::class)
         ->command(Laravel\ListCommand::class)
         ->command(Laravel\PurgeCommand::class)
-        ->command(Laravel\ClearCommand::class)
+        ->command(Console\ClearCommand::class)
         ->command(Console\PauseCommand::class)
         ->command(Console\ContinueCommand::class)
         ->command(Laravel\PauseSupervisorCommand::class)

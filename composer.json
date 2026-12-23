@@ -22,7 +22,7 @@
     },
     "require": {
         "flarum/core": "^2.1.0",
-        "laravel/horizon": "^5.45.4",
+        "laravel/horizon": "^5.50.0",
         "fof/redis": "^2.0.0",
         "vlucas/phpdotenv": "^5.2"
     },

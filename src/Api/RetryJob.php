@@ -13,25 +13,28 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\ReadsRouteParameters;
+use Illuminate\Contracts\Bus\Dispatcher;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Laravel\Horizon\Jobs\RetryFailedJob;
-use Laravel\Horizon\RedisQueue;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 class RetryJob implements RequestHandlerInterface
 {
+    use ReadsRouteParameters;
+
     public function __construct(
-        public RedisQueue $queue
+        public Dispatcher $bus
     ) {
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $id = $request->getParsedBody()['id'];
+        $id = $this->routeParameter($request, 'id');
 
-        $this->queue->push(new RetryFailedJob($id));
+        $this->bus->dispatch(new RetryFailedJob($id));
 
         return new EmptyResponse();
     }

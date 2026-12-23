@@ -129,12 +129,6 @@
     </div>
 </div>
 
-<script>
-    window.Horizon = {
-        path: '{{ $horizonPath }}',
-        proxy_path: '',
-    };
-</script>
 {!! Laravel\Horizon\Horizon::js() !!}
 </body>
 </html>

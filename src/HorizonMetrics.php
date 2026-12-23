@@ -14,6 +14,7 @@
 namespace FoF\Horizon;
 
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\Contracts\MetricsRepository;
@@ -36,7 +37,8 @@ class HorizonMetrics
         protected MetricsRepository $metrics,
         protected WaitTimeCalculator $waits,
         protected CacheRepository $cache,
-        protected QueueFactory $queue
+        protected QueueFactory $queue,
+        protected Container $container
     ) {
     }
 
@@ -130,9 +132,9 @@ class HorizonMetrics
      * from the shared cache using Illuminate's own key format (a `*` wildcard
      * pause covers every queue; otherwise any known queue being paused counts).
      *
-     * @param list<string> $queues the known queue names to check
+     * @param list<string>|null $queues the queue names to check; every known queue by default
      */
-    public function queuePausedInCore(array $queues = ['default']): bool
+    public function queuePausedInCore(?array $queues = null): bool
     {
         $connection = $this->queue->connection()->getConnectionName() ?? 'redis';
 
@@ -140,7 +142,7 @@ class HorizonMetrics
             return true;
         }
 
-        foreach ($queues as $queue) {
+        foreach ($queues ?? $this->container->make('flarum.queue.queues') as $queue) {
             if ($this->cache->get("illuminate:queue:paused:{$connection}:{$queue}", false)) {
                 return true;
             }

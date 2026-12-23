@@ -13,7 +13,6 @@ A comprehensive queue management solution for Flarum, powered by [Laravel Horizo
 - 🎯 **Job Monitoring** - Track specific jobs and tags
 - 🔍 **Failed Job Management** - Retry, inspect, and clear failed jobs
 - 🚦 **Supervisor Control** - Pause, continue, and terminate workers
-- 📦 **Batch Job Support** - Monitor and manage job batches
 
 ## Requirements
 
@@ -96,6 +95,10 @@ return [
     ->useDatabaseWith('session', 3),
 ];
 ```
+
+> **Warning:** `php flarum cache:clear` empties the whole Redis database the cache
+> is in. Unless the queue has a database of its own, as above, that deletes
+> waiting jobs, failed jobs and Horizon's history.
 
 **Disabling specific Redis features:**
 
@@ -345,7 +348,7 @@ return [
         ->queueOn('long', 'exports', 'gdpr')
 
         // Override a profile's knobs. Recognised keys map onto the profile;
-        // anything else (nice, balanceMaxShift, retry_after, …) passes straight
+        // anything else (nice, balanceMaxShift, backoff, …) passes straight
         // through to Horizon.
         ->supervisor('realtime', ['processes' => 12])
 
@@ -418,6 +421,20 @@ The limit is never lowered: if PHP already allows more, or has no limit (`-1`),
 it stays as it is. `memory_limit` in Horizon's own configuration is unrelated:
 it's the master supervisor's restart threshold.
 
+#### How long a job stays reserved
+
+While a worker runs a job, the job is reserved so that no other worker takes it.
+Each worker holds its jobs for at least its supervisor's `timeout` plus ten
+seconds, so raising a `timeout` is enough. A longer `retry_after` in fof/redis's
+`queue` options is respected; one set on a supervisor has no effect. A job whose
+worker is killed outright runs again, or fails if it has no tries left, once its
+reservation ends.
+
+A job class with a `$timeout` of its own that is longer than its supervisor's
+isn't covered: route it to a profile whose `timeout` is at least as long. Nor is
+a supervisor with `timeout: 0`: set fof/redis's `retry_after` to longer than its
+longest job.
+
 #### Failing fast on misconfiguration
 
 Horizon validates scaling at boot and **throws** (rather than silently falling
@@ -430,8 +447,12 @@ back to a default) when:
 A misconfigured worker fleet should fail loudly at startup, not quietly run the
 wrong shape.
 
-> **Note:** Supervisor settings are read when Horizon starts. Restart Horizon
-> (`php flarum horizon:terminate`) after changing them.
+> **Note:** Horizon reads its configuration when it starts. It stops, for
+> your process manager to start it again, when an extension is enabled or disabled
+> and when its email concurrency or memory limit is changed in the admin panel.
+> Stopping waits for running jobs to finish, and a paused Horizon comes back
+> running. After changing the retention settings, environment variables, `config.php` or
+> `extend.php`, restart it with `php flarum horizon:terminate`.
 
 ## Running Horizon
 
@@ -590,7 +611,9 @@ command is issued from.
 php flarum horizon:clear redis --queue=default
 ```
 
-**Purge failed jobs:**
+**Terminate orphaned Horizon processes** (left behind on this host by a master
+that is gone; Horizon must be running). Don't use it on a host where more than
+one forum runs Horizon: it takes the others' processes for orphans.
 
 ```bash
 php flarum horizon:purge

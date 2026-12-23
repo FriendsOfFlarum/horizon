@@ -14,14 +14,38 @@
 namespace FoF\Horizon\Console;
 
 use Flarum\Foundation\Config;
+use Flarum\Queue\RoutingQueue;
+use FoF\Horizon\Overrides\RedisQueue;
+use Illuminate\Contracts\Queue\Queue;
 
 class WorkCommand extends \Laravel\Horizon\Console\WorkCommand
 {
+    /**
+     * Seconds a job stays reserved past the worker's timeout, so that
+     * timeout ends it first.
+     */
+    protected const RESERVATION_MARGIN = 10;
+
     protected function runWorker($connection, $queue)
     {
         $this->raiseMemoryLimit();
+        $this->extendReservation();
 
         return parent::runWorker($connection, $queue);
+    }
+
+    protected function extendReservation(): void
+    {
+        $timeout = (int) $this->option('timeout');
+        $queue = $this->laravel->make(Queue::class);
+
+        if ($queue instanceof RoutingQueue) {
+            $queue = $queue->getDriver();
+        }
+
+        if ($timeout > 0 && $queue instanceof RedisQueue) {
+            $queue->reserveForAtLeast($timeout + static::RESERVATION_MARGIN);
+        }
     }
 
     /**
