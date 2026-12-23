@@ -133,11 +133,11 @@ class RestartOnExtensionToggleTest extends TestCase
     public static function settingsEvents(): array
     {
         return [
-            'worker count saved'       => [new Saved(['fof-horizon.email_concurrency' => '2']), true],
-            'memory limit saved'       => [new Saved(['forum_title' => 'Acme', 'fof-horizon.memory_limit' => '256']), true],
-            'settings reset'           => [new Reset(new User(), 'fof-horizon', ['fof-horizon.trim.recent', 'fof-horizon.email_concurrency']), true],
-            'retention saved'          => [new Saved(['fof-horizon.trim.recent' => '90']), false],
-            'another setting saved'    => [new Saved(['forum_title' => 'Acme']), false],
+            'worker count saved'         => [new Saved(['fof-horizon.email_concurrency' => '2']), true],
+            'memory limit saved'         => [new Saved(['forum_title' => 'Acme', 'fof-horizon.memory_limit' => '256']), true],
+            'settings reset'             => [new Reset(new User(), 'fof-horizon', ['fof-horizon.trim.recent', 'fof-horizon.email_concurrency']), true],
+            'retention saved'            => [new Saved(['fof-horizon.trim.recent' => '90']), false],
+            'another setting saved'      => [new Saved(['forum_title' => 'Acme']), false],
             'another extension\'s reset' => [new Reset(new User(), 'acme-foo', ['acme-foo.bar']), false],
         ];
     }
