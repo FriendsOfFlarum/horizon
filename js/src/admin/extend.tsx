@@ -5,6 +5,16 @@ import { lockable } from './lockable';
 
 const trans = (key: string) => app.translator.trans(`fof-horizon.admin.settings.${key}`);
 
+const retention = (type: string, section: string) =>
+  lockable(`trim.${type}`, {
+    type: 'number',
+    section,
+    min: 1,
+    setting: `fof-horizon.trim.${type}`,
+    label: trans(`trim_${type}`),
+    help: trans(`trim_${type}_help`),
+  });
+
 export default [
   new Extend.Admin()
     .customSetting(
@@ -23,9 +33,24 @@ export default [
       ),
       100
     )
-    .section(() => ({ id: 'mail', icon: 'fas fa-envelope', label: trans('mail_title'), description: trans('mail_help') }), 30)
-    .section(() => ({ id: 'trim', icon: 'fas fa-broom', label: trans('trim_title'), description: trans('trim_help') }), 20)
-    .section(() => ({ id: 'workers', icon: 'fas fa-server', label: trans('supervisor_title'), description: trans('supervisor_help') }), 10)
+    .tab(() => ({ id: 'workers', icon: 'fas fa-server', label: trans('workers_tab') }), 20)
+    .tab(() => ({ id: 'history', icon: 'fas fa-clock-rotate-left', label: trans('history_tab') }), 10)
+    .section(() => ({ id: 'mail', tab: 'workers', icon: 'fas fa-envelope', label: trans('mail_title'), description: trans('mail_help') }), 40)
+    .section(
+      () => ({ id: 'workers', tab: 'workers', icon: 'fas fa-microchip', label: trans('supervisor_title'), description: trans('supervisor_help') }),
+      30
+    )
+    .section(() => ({ id: 'trim', tab: 'history', icon: 'fas fa-list-check', label: trans('trim_title'), description: trans('trim_help') }), 20)
+    .section(
+      () => ({
+        id: 'trim-failed',
+        tab: 'history',
+        icon: 'fas fa-triangle-exclamation',
+        label: trans('trim_failed_title'),
+        description: trans('trim_failed_title_help'),
+      }),
+      10
+    )
     .setting(
       () =>
         lockable('email_concurrency', {
@@ -41,79 +66,20 @@ export default [
     )
     .setting(
       () =>
-        lockable('trim.recent', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.recent',
-          label: trans('trim_recent'),
-          help: trans('trim_recent_help'),
-        }),
-      89
-    )
-    .setting(
-      () =>
-        lockable('trim.pending', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.pending',
-          label: trans('trim_pending'),
-          help: trans('trim_pending_help'),
-        }),
-      88
-    )
-    .setting(
-      () =>
-        lockable('trim.completed', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.completed',
-          label: trans('trim_completed'),
-          help: trans('trim_completed_help'),
-        }),
-      87
-    )
-    .setting(
-      () =>
-        lockable('trim.recent_failed', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.recent_failed',
-          label: trans('trim_recent_failed'),
-          help: trans('trim_recent_failed_help'),
-        }),
-      86
-    )
-    .setting(
-      () =>
-        lockable('trim.failed', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.failed',
-          label: trans('trim_failed'),
-          help: trans('trim_failed_help'),
-        }),
-      85
-    )
-    .setting(
-      () =>
-        lockable('trim.monitored', {
-          type: 'number',
-          section: 'trim',
-          setting: 'fof-horizon.trim.monitored',
-          label: trans('trim_monitored'),
-          help: trans('trim_monitored_help'),
-        }),
-      84
-    )
-    .setting(
-      () =>
         lockable('memory_limit', {
           type: 'number',
           section: 'workers',
+          min: 64,
           setting: 'fof-horizon.memory_limit',
           label: trans('memory_limit'),
           help: trans('memory_limit_help'),
         }),
-      64
-    ),
+      90
+    )
+    .setting(() => retention('pending', 'trim'), 89)
+    .setting(() => retention('completed', 'trim'), 88)
+    .setting(() => retention('monitored', 'trim'), 87)
+    .setting(() => retention('recent', 'trim'), 86)
+    .setting(() => retention('failed', 'trim-failed'), 85)
+    .setting(() => retention('recent_failed', 'trim-failed'), 84),
 ];
