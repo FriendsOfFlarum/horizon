@@ -17,7 +17,6 @@ use FoF\Horizon\HealthScore;
 use FoF\Horizon\HorizonMetrics;
 use FoF\Redis\Overrides\RedisManager;
 use Illuminate\Contracts\Config\Repository;
-use Illuminate\Contracts\Container\Container;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laravel\Horizon\Contracts\JobRepository;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
@@ -111,7 +110,7 @@ class Stats implements RequestHandlerInterface
      */
     protected function currentStatus(): string
     {
-        if ($this->queuePaused()) {
+        if ($this->horizonMetrics->queuePausedInCore()) {
             return 'paused';
         }
 
@@ -122,34 +121,6 @@ class Stats implements RequestHandlerInterface
         return collect($masters)->contains(function ($master) {
             return $master->status === 'paused';
         }) ? 'paused' : 'running';
-    }
-
-    /**
-     * Whether the queue is paused through Flarum core's queue-pause mechanism.
-     *
-     * Delegates to the shared HorizonMetrics service so the dashboard endpoint
-     * and the core-dashboard stats provider read pause state identically.
-     */
-    protected function queuePaused(): bool
-    {
-        return $this->horizonMetrics->queuePausedInCore($this->knownQueues());
-    }
-
-    /**
-     * The queue names to check for an individual pause. Uses core's queue
-     * registry when available (newer core), falling back to 'default'.
-     *
-     * @return string[]
-     */
-    protected function knownQueues(): array
-    {
-        $container = resolve(Container::class);
-
-        if ($container->bound('flarum.queue.queues')) {
-            return (array) $container->make('flarum.queue.queues');
-        }
-
-        return ['default'];
     }
 
     /**

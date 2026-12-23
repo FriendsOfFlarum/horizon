@@ -51,7 +51,7 @@ class Supervisor
      * Apply a partial set of overrides, returning a new instance. Recognised
      * keys map onto the typed properties; anything else is preserved verbatim
      * in {@see $overrides} so it reaches Horizon unchanged (nice, balanceMaxShift,
-     * retry_after, …).
+     * backoff, …).
      *
      * @param array<string, mixed> $overrides
      */

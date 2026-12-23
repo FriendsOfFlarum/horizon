@@ -14,7 +14,6 @@
 namespace FoF\Horizon\Api;
 
 use Illuminate\Bus\BatchRepository;
-use Illuminate\Database\QueryException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -29,14 +28,8 @@ class Batches implements RequestHandlerInterface
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        try {
-            $batches = $this->batches->get(50, $request->getQueryParams()['before_id'] ?? null);
-        } catch (QueryException $e) {
-            $batches = [];
-        }
-
         return new JsonResponse([
-            'batches' => $batches,
+            'batches' => $this->batches->get(50, $request->getQueryParams()['before_id'] ?? null),
         ]);
     }
 }

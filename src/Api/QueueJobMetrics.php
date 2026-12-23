@@ -13,6 +13,7 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\ReadsRouteParameters;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laravel\Horizon\Contracts\MetricsRepository;
 use Psr\Http\Message\ResponseInterface;
@@ -21,6 +22,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class QueueJobMetrics implements RequestHandlerInterface
 {
+    use ReadsRouteParameters;
+
     public function __construct(
         public MetricsRepository $metrics
     ) {
@@ -28,7 +31,7 @@ class QueueJobMetrics implements RequestHandlerInterface
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $slug = $request->getQueryParams()['id'];
+        $slug = $this->routeParameter($request, 'id');
 
         return new JsonResponse(
             collect($this->metrics->snapshotsForQueue($slug))->map(function ($record) {

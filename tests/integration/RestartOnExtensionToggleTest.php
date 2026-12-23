@@ -16,22 +16,25 @@ namespace FoF\Horizon\Tests\integration;
 use Flarum\Extension\Event\Disabled;
 use Flarum\Extension\Event\Enabled;
 use Flarum\Extension\Extension;
+use Flarum\Settings\Event\Reset;
+use Flarum\Settings\Event\Saved;
 use Flarum\Testing\integration\TestCase;
+use Flarum\User\User;
 use FoF\Redis\Extend\Redis;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Redis\Factory;
 use Laravel\Horizon\Contracts\HorizonCommandQueue;
 use Laravel\Horizon\MasterSupervisor;
 use Laravel\Horizon\SupervisorCommands\Terminate;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
  * Enabling or disabling an extension can change the Horizon supervisor layout
  * (which queues exist, which profiles serve them). The master reads that layout
  * only at boot, so a toggle must restart the master or the change does not take
- * effect until a manual horizon:terminate. We restart it automatically by
- * broadcasting a terminate on the same Extension events core uses to restart the
- * queue workers.
+ * effect until a manual horizon:terminate. The same goes for the settings only
+ * the master reads.
  */
 class RestartOnExtensionToggleTest extends TestCase
 {
@@ -107,5 +110,35 @@ class RestartOnExtensionToggleTest extends TestCase
         $this->app()->getContainer()->make(Factory::class)->connection('horizon')->flushdb();
 
         $this->assertTrue($broadcast, 'Disabling an extension must broadcast a horizon terminate.');
+    }
+
+    #[Test]
+    #[DataProvider('settingsEvents')]
+    public function changing_a_setting_only_the_master_reads_restarts_it(object $event, bool $restarts)
+    {
+        $master = $this->seedRemoteMaster();
+        $container = $this->app()->getContainer();
+
+        $container->make(Dispatcher::class)->dispatch($event);
+        $restarted = $this->terminateWasBroadcastTo($master);
+
+        $container->make(Factory::class)->connection('horizon')->flushdb();
+
+        $this->assertSame($restarts, $restarted);
+    }
+
+    /**
+     * @return array<string, array{object, bool}>
+     */
+    public static function settingsEvents(): array
+    {
+        return [
+            'worker count saved'         => [new Saved(['fof-horizon.email_concurrency' => '2']), true],
+            'memory limit saved'         => [new Saved(['forum_title' => 'Acme', 'fof-horizon.memory_limit' => '256']), true],
+            'settings reset'             => [new Reset(new User(), 'fof-horizon', ['fof-horizon.trim.recent', 'fof-horizon.email_concurrency']), true],
+            'retention saved'            => [new Saved(['fof-horizon.trim.recent' => '90']), false],
+            'another setting saved'      => [new Saved(['forum_title' => 'Acme']), false],
+            'another extension\'s reset' => [new Reset(new User(), 'acme-foo', ['acme-foo.bar']), false],
+        ];
     }
 }

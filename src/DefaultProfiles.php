@@ -136,7 +136,6 @@ class DefaultProfiles
                     'nice'            => 10,
                     'balanceMaxShift' => 1,
                     'balanceCooldown' => 3,
-                    'retry_after'     => 1800,
                 ],
             ),
             'emails' => new Supervisor(

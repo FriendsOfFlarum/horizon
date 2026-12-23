@@ -14,10 +14,16 @@
 namespace FoF\Horizon\Tests\unit\Console;
 
 use Flarum\Foundation\Config;
+use Flarum\Queue\RoutingQueue;
 use FoF\Horizon\Console\WorkCommand;
+use FoF\Horizon\Overrides\RedisQueue;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Queue\Queue;
+use Illuminate\Contracts\Redis\Factory;
+use Illuminate\Queue\QueueRoutes;
 use Illuminate\Queue\Worker;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -148,5 +154,44 @@ class WorkCommandTest extends TestCase
         } finally {
             ini_set('memory_limit', $original);
         }
+    }
+
+    /**
+     * A reservation shorter than the job lets a second worker run the same job
+     * at the same time.
+     */
+    #[Test]
+    #[DataProvider('reservations')]
+    public function a_job_stays_reserved_for_longer_than_it_may_run(?int $configured, int $timeout, ?int $expected)
+    {
+        $command = new WorkCommand(
+            $this->createStub(Worker::class),
+            $this->createStub(Cache::class)
+        );
+
+        $driver = new RedisQueue($this->createStub(Factory::class), retryAfter: $configured);
+        $container = new Container();
+        $container->instance(Queue::class, new RoutingQueue($driver, new QueueRoutes()));
+        $command->setLaravel($container);
+
+        (new ReflectionProperty($command, 'input'))->setValue($command, new ArrayInput(['--timeout' => (string) $timeout], $command->getDefinition()));
+        (new ReflectionMethod($command, 'extendReservation'))->invoke($command);
+
+        $this->assertSame($expected, (new ReflectionProperty($driver, 'retryAfter'))->getValue($driver));
+    }
+
+    /**
+     * @return array<string, array{?int, int, ?int}>
+     */
+    public static function reservations(): array
+    {
+        return [
+            'timeout beyond the reservation'  => [60, 120, 130],
+            'timeout equal to it'             => [60, 60, 70],
+            'a longer configured reservation' => [600, 60, 600],
+            'short tiers keep the default'    => [60, 3, 60],
+            'no timeout'                      => [60, 0, 60],
+            'reservations that never expire'  => [null, 120, null],
+        ];
     }
 }

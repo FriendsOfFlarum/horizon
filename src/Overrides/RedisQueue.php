@@ -21,6 +21,19 @@ use Laravel\Horizon\RedisQueue as HorizonBaseQueue;
 class RedisQueue extends HorizonBaseQueue
 {
     /**
+     * A reservation that ends before the job does hands the same job to another
+     * worker while the first is still running it. It is set when a job is
+     * popped, so each worker can hold its jobs for as long as it may run them.
+     */
+    public function reserveForAtLeast(int $seconds): void
+    {
+        // Null means reservations never expire.
+        if ($this->retryAfter !== null) {
+            $this->retryAfter = max($this->retryAfter, $seconds);
+        }
+    }
+
+    /**
      * Push a new job onto the queue.
      *
      * @param object|string $job
@@ -31,9 +44,7 @@ class RedisQueue extends HorizonBaseQueue
      */
     public function push($job, $data = '', $queue = null)
     {
-        /** @phpstan-ignore-next-line */
-        if ($job->queue && !$queue) {
-            /** @phpstan-ignore-next-line */
+        if (is_object($job) && !empty($job->queue) && !$queue) {
             $queue = $job->queue;
         }
 

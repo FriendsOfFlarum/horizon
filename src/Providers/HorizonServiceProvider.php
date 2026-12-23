@@ -24,13 +24,14 @@ use FoF\Horizon\DefaultProfiles;
 use FoF\Horizon\Dispatcher\Notifier;
 use FoF\Horizon\HorizonMetrics;
 use FoF\Horizon\LayeredConfig;
+use FoF\Horizon\Overrides\BatchRepository;
+use FoF\Horizon\Overrides\ProcessInspector;
 use FoF\Horizon\Overrides\RedisQueue;
 use FoF\Horizon\ProfileResolver;
 use FoF\Horizon\Queue\HorizonQueueStatsProvider;
 use FoF\Redis\Overrides\RedisManager;
 use Illuminate\Bus\BatchFactory;
-use Illuminate\Bus\BatchRepository;
-use Illuminate\Bus\DatabaseBatchRepository;
+use Illuminate\Bus\BatchRepository as BatchRepositoryContract;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
@@ -40,6 +41,7 @@ use Illuminate\Support\Arr;
 use Laminas\Diactoros\Uri;
 use Laravel\Horizon\Events\LongWaitDetected;
 use Laravel\Horizon\HorizonServiceProvider as Provider;
+use Laravel\Horizon\ProcessInspector as BaseProcessInspector;
 use Laravel\Horizon\SupervisorCommandString;
 use Laravel\Horizon\WorkerCommandString;
 
@@ -93,15 +95,10 @@ class HorizonServiceProvider extends Provider
      *
      * Bound in boot() (not register/configure) so it runs after fof/redis's
      * own QueueStatsProvider binding — which is applied in the extender phase
-     * from the site's extend.php — and therefore wins. Guarded so older cores
-     * without the contract are untouched.
+     * from the site's extend.php — and therefore wins.
      */
     protected function registerQueueStatsProvider(): void
     {
-        if (!interface_exists(QueueStatsProvider::class)) {
-            return;
-        }
-
         $this->app->singleton(QueueStatsProvider::class, function (Container $container) {
             return new HorizonQueueStatsProvider(
                 $container->make('flarum.queue.connection'),
@@ -115,25 +112,17 @@ class HorizonServiceProvider extends Provider
     /**
      * Register the queues our built-in routing puts into use (mail, plus
      * realtime/gdpr when those extensions are enabled) into core's known-queues
-     * registry, so the dashboard and per-queue pause cover them. Guarded so
-     * older cores without the registry are untouched.
+     * registry, so the dashboard and per-queue pause cover them.
      */
     protected function registerBuiltInQueues(): void
     {
-        if (!$this->app->bound('flarum.queue.queues')) {
-            return;
-        }
-
         $queues = (new BuiltInRouting(
             $this->app->make(ExtensionManager::class),
             $this->app->make('queue.routes')
         ))->activeQueues();
 
         $this->app->extend('flarum.queue.queues', function ($known) use ($queues) {
-            return array_values(array_unique(array_merge(
-                is_array($known) ? $known : ['default'],
-                $queues
-            )));
+            return array_values(array_unique(array_merge($known, $queues)));
         });
     }
 
@@ -147,8 +136,9 @@ class HorizonServiceProvider extends Provider
      *   4. admin UI  fof-horizon.email_concurrency setting
      *
      * Returns null when unset at every layer, in which case the emails profile
-     * keeps its own default worker count. A non-numeric value throws, matching
-     * the fail-fast behaviour of the rest of the scaling config.
+     * keeps its own default worker count. An unusable value throws, matching the
+     * fail-fast behaviour of the rest of the scaling config, except one from the
+     * admin UI, which is ignored.
      */
     protected function resolveEmailConcurrency(Container $container): ?int
     {
@@ -168,7 +158,9 @@ class HorizonServiceProvider extends Provider
 
         if ($value === null) {
             $setting = $this->app->make(SettingsRepositoryInterface::class)->get('fof-horizon.email_concurrency');
-            $value = ($setting !== null && $setting !== '') ? $setting : null;
+            // The admin panel saves these unvalidated, and an exception here would
+            // lock the admin out of the page that corrects it.
+            $value = is_numeric($setting) && (int) $setting >= 1 ? $setting : null;
         }
 
         if ($value === null) {
@@ -204,9 +196,19 @@ class HorizonServiceProvider extends Provider
         $this->app->extend('flarum.queue.connection', function ($queue) {
             /** @var RedisManager $manager */
             $manager = $this->app->make(Factory::class);
-            $queue = new RedisQueue($manager);
             /** @var Container $container */
             $container = resolve(Container::class);
+
+            // This replaces fof/redis's queue, so its `queue` options have to be
+            // carried over. `block_for` isn't: a worker blocks on the first of its
+            // queues only, and jobs on the others wait until that ends.
+            $options = $manager->getConnectionConfig()['queue'] ?? [];
+
+            $queue = new RedisQueue(
+                $manager,
+                retryAfter: Arr::get($options, 'retry_after', 60),
+                dispatchAfterCommit: Arr::get($options, 'after_commit', false)
+            );
             // @phpstan-ignore-next-line
             $queue->setContainer($container);
 
@@ -268,10 +270,12 @@ class HorizonServiceProvider extends Provider
             };
         });
 
-        $this->app->bind(BatchRepository::class, function () {
+        $this->app->bind(BaseProcessInspector::class, ProcessInspector::class);
+
+        $this->app->singleton(BatchRepositoryContract::class, function () {
             $factory = resolve(BatchFactory::class);
 
-            return new DatabaseBatchRepository(
+            return new BatchRepository(
                 $factory,
                 $this->app->make('db')->connection(),
                 'batches'
@@ -401,11 +405,6 @@ class HorizonServiceProvider extends Provider
             $supervisors['supervisor-'.$name] = $resolved;
         }
 
-        // The master supervisor's own restart threshold (MB). It has no say
-        // over the workers' PHP memory_limit: each worker raises that above its
-        // own budget (Console\WorkCommand).
-        Arr::set($config, 'memory_limit', $layered->integer('memory_limit', 128));
-
         Arr::set($config, 'environments', [
             $env => $supervisors,
         ]);
@@ -423,7 +422,7 @@ class HorizonServiceProvider extends Provider
     }
 
     /**
-     * Apply the trim settings and persist the assembled horizon config, merging
+     * Apply the trim settings and memory limit, and persist the assembled horizon config, merging
      * in any other top-level keys from config.php / local extenders without
      * letting them clobber the sections we own.
      *
@@ -431,13 +430,20 @@ class HorizonServiceProvider extends Provider
      */
     protected function finaliseConfig(Container $container, array $config, LayeredConfig $layered): void
     {
+        // Below 1, Horizon would drop the jobs as soon as it lists them.
+        $retention = function (string $type, int $default) use ($layered): int {
+            $minutes = $layered->integer("trim.$type", $default);
+
+            return $minutes >= 1 ? $minutes : $default;
+        };
+
         Arr::set($config, 'trim', [
-            'recent'        => $layered->integer('trim.recent', 60),
-            'pending'       => $layered->integer('trim.pending', 60),
-            'completed'     => $layered->integer('trim.completed', 60),
-            'recent_failed' => $layered->integer('trim.recent_failed', 10080),
-            'failed'        => $layered->integer('trim.failed', 10080),
-            'monitored'     => $layered->integer('trim.monitored', 10080),
+            'recent'        => $retention('recent', 60),
+            'pending'       => $retention('pending', 60),
+            'completed'     => $retention('completed', 60),
+            'recent_failed' => $retention('recent_failed', 10080),
+            'failed'        => $retention('failed', 10080),
+            'monitored'     => $retention('monitored', 10080),
         ]);
 
         /** @var Repository $repository */
@@ -457,9 +463,24 @@ class HorizonServiceProvider extends Provider
         //     not recursive, so a stale `environments` in $existing (e.g. the
         //     vendored horizon.php default that still carries `supervisor-1`)
         //     would replace ours wholesale and resurrect that supervisor.
-        $excluded = ['environments', 'supervisors', 'trim'];
+        //   - `memory_limit` from config.php would win over the environment.
+        $excluded = ['environments', 'supervisors', 'trim', 'memory_limit'];
         $existing = Arr::except($repository->get('horizon', []), $excluded);
         $config = array_merge($config, Arr::except($rawFlarumConfig['horizon'] ?? [], $excluded), $existing);
+
+        // The master supervisor's own restart threshold (MB). It has no say
+        // over the workers' PHP memory_limit: each worker raises that above its
+        // own budget (Console\WorkCommand). Below what the master itself needs,
+        // it would stop as soon as it has started, so Horizon's default is the least.
+        $memoryLimit = (int) ($repository->get('horizon.memory_limit') ?? $layered->integer('memory_limit', 128));
+        $config['memory_limit'] = max(64, $memoryLimit);
+
+        // Horizon looks its keys up by this prefix in Lua and SCAN, where the
+        // connection's own prefix isn't applied, so the two must be the same.
+        /** @var RedisManager $redis */
+        $redis = $container->make(Factory::class);
+        $connection = $redis->getConnectionConfig() ?? [];
+        $config['prefix'] = $connection['prefix'] ?? $connection['options']['prefix'] ?? '';
 
         $repository->set(['horizon' => $config]);
     }

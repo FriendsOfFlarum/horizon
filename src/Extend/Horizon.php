@@ -191,16 +191,11 @@ class Horizon implements ExtenderInterface
     }
 
     /**
-     * Register every queue any supervisor serves — plus explicitly routed
-     * ones — into core's known-queues registry so the dashboard and per-queue
-     * pause cover them. Guarded: older cores without the registry are untouched.
+     * Register the queues this extender routes to or gives a supervisor into core's known-queues registry so the dashboard and per-queue
+     * pause cover them.
      */
     private function registerRoutedQueues(Container $container): void
     {
-        if (!$container->bound(self::QUEUE_REGISTRY)) {
-            return;
-        }
-
         $queues = array_merge(
             array_values($this->routes),
             ...array_values($this->appendQueues)
@@ -220,10 +215,7 @@ class Horizon implements ExtenderInterface
         }
 
         $container->extend(self::QUEUE_REGISTRY, function ($known) use ($queues) {
-            return array_values(array_unique(array_merge(
-                is_array($known) ? $known : ['default'],
-                $queues
-            )));
+            return array_values(array_unique(array_merge($known, $queues)));
         });
     }
 
@@ -250,7 +242,7 @@ class Horizon implements ExtenderInterface
      * Define or override a supervisor profile. Recognised keys (queues,
      * processes, memory, tries, timeout, balance, and the base/multiplier
      * variants) map onto the profile; anything else — nice, balanceMaxShift,
-     * retry_after, … — is passed straight through to Horizon.
+     * backoff, … — is passed straight through to Horizon.
      *
      * @param array<string, mixed> $overrides
      */

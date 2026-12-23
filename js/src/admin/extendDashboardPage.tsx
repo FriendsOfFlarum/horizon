@@ -13,9 +13,6 @@ export default function extendDashboardPage() {
     // One unified queue card rather than core's plus a parallel horizon one.
     if (widgets.has('queue')) {
       widgets.setContent('queue', <HorizonQueueWidget />);
-    } else {
-      // Defensive: if core didn't register it (e.g. an older core), add ours.
-      widgets.add('queue', <HorizonQueueWidget />, 15);
     }
   });
 }

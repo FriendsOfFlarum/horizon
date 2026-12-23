@@ -14,6 +14,7 @@
 namespace FoF\Horizon\Tests\unit;
 
 use FoF\Horizon\HorizonMetrics;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
@@ -41,6 +42,7 @@ class HorizonMetricsTest extends TestCase
             $overrides['waits'] ?? Mockery::mock(WaitTimeCalculator::class),
             $overrides['cache'] ?? Mockery::mock(CacheRepository::class),
             $overrides['queue'] ?? Mockery::mock(QueueFactory::class),
+            $overrides['container'] ?? new Container(),
         );
     }
 
@@ -127,11 +129,23 @@ class HorizonMetricsTest extends TestCase
         $this->assertFalse($this->pausedMetrics($cache)->queuePausedInCore(['default']));
     }
 
+    #[Test]
+    public function every_known_queue_is_checked_by_default()
+    {
+        $cache = Mockery::mock(CacheRepository::class);
+        $cache->shouldReceive('get')->andReturnUsing(fn (string $key) => $key === 'illuminate:queue:paused:redis:gdpr');
+
+        $container = new Container();
+        $container->instance('flarum.queue.queues', ['default', 'gdpr']);
+
+        $this->assertTrue($this->pausedMetrics($cache, $container)->paused());
+    }
+
     /**
      * Build a metrics instance whose queue factory reports the 'redis'
      * connection name, for the pause-key tests.
      */
-    private function pausedMetrics(CacheRepository $cache): HorizonMetrics
+    private function pausedMetrics(CacheRepository $cache, ?Container $container = null): HorizonMetrics
     {
         $connection = Mockery::mock();
         $connection->shouldReceive('getConnectionName')->andReturn('redis');
@@ -139,6 +153,6 @@ class HorizonMetricsTest extends TestCase
         $queue = Mockery::mock(QueueFactory::class);
         $queue->shouldReceive('connection')->andReturn($connection);
 
-        return $this->metrics(['cache' => $cache, 'queue' => $queue]);
+        return $this->metrics(['cache' => $cache, 'queue' => $queue] + array_filter(['container' => $container]));
     }
 }

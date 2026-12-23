@@ -14,7 +14,6 @@
 namespace FoF\Horizon\Http;
 
 use Flarum\Foundation\Config;
-use Flarum\Http\UrlGenerator;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Illuminate\Contracts\View\Factory;
 use Laminas\Diactoros\Response\HtmlResponse;
@@ -27,21 +26,18 @@ class Home implements RequestHandlerInterface
     public function __construct(
         private Factory $view,
         private Config $config,
-        private SettingsRepositoryInterface $settings,
-        private UrlGenerator $url
+        private SettingsRepositoryInterface $settings
     ) {
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
         $csrfToken = $request->getAttribute('session')->token();
-        $horizonPath = $this->url->to('admin')->route('horizon.index');
 
         return new HtmlResponse($this->view->make('horizon::layout', [
-            'isDownForMaintenance'         => $this->config->inMaintenanceMode(),
-            'forumTitle'                   => $this->settings->get('forum_title'),
-            'csrfToken'                    => $csrfToken,
-            'horizonPath'                  => $horizonPath,
+            'isDownForMaintenance' => $this->config->inHighMaintenanceMode(),
+            'forumTitle'           => $this->settings->get('forum_title'),
+            'csrfToken'            => $csrfToken,
         ])->render());
     }
 }

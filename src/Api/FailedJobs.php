@@ -13,6 +13,7 @@
 
 namespace FoF\Horizon\Api;
 
+use FoF\Horizon\Api\Concerns\DecodesFailedJobs;
 use Illuminate\Support\Arr;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -23,6 +24,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 class FailedJobs implements RequestHandlerInterface
 {
+    use DecodesFailedJobs;
+
     public function __construct(
         public JobRepository $jobs,
         public TagRepository $tags
@@ -52,7 +55,7 @@ class FailedJobs implements RequestHandlerInterface
      */
     protected function paginate(ServerRequestInterface $request): \Illuminate\Support\Collection
     {
-        return $this->jobs->getFailed(Arr::get($request->getQueryParams(), 'starting_at', -1))->map(function ($job) {
+        return $this->jobs->getFailed((string) ($this->startingAt($request) ?: -1))->map(function ($job) {
             return $this->decode($job);
         });
     }
@@ -62,32 +65,24 @@ class FailedJobs implements RequestHandlerInterface
      */
     protected function paginateByTag(ServerRequestInterface $request, string $tag): \Illuminate\Support\Collection
     {
+        $startingAt = $this->startingAt($request);
+
         $jobIds = $this->tags->paginate(
             'failed:'.$tag,
-            Arr::get($request->getQueryParams(), 'starting_at', -1) + 1,
+            ($startingAt ?: -1) + 1,
             50
         );
-
-        $startingAt = Arr::get($request->getQueryParams(), 'starting_at', 0);
 
         return $this->jobs->getJobs($jobIds, $startingAt)->map(function ($job) {
             return $this->decode($job);
         });
     }
 
-    protected function decode(object $job): object
+    /**
+     * The index of the last job on the previous page; 0 on the first page.
+     */
+    protected function startingAt(ServerRequestInterface $request): int
     {
-        $job->payload = json_decode($job->payload);
-
-        $job->exception = mb_convert_encoding($job->exception, 'UTF-8');
-
-        $job->context = json_decode($job->context ?? '');
-
-        /** @var array<int, object> $retriedBy */
-        $retriedBy = !is_null($job->retried_by) ? json_decode($job->retried_by) : [];
-        $job->retried_by = collect($retriedBy)
-            ->sortByDesc('retried_at')->values();
-
-        return $job;
+        return (int) Arr::get($request->getQueryParams(), 'starting_at');
     }
 }

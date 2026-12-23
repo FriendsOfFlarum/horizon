@@ -14,6 +14,7 @@
 namespace FoF\Horizon\Tests\integration;
 
 use Flarum\Queue\RoutingQueue;
+use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
 use FoF\GeoIP\Jobs\RetrieveIP;
 use FoF\Horizon\Extend\Horizon;
@@ -467,5 +468,95 @@ class HorizonConfigurationTest extends TestCase
         $failer = $this->app()->getContainer()->make('queue.failer');
 
         $this->assertInstanceOf(RedisFailedJobProvider::class, $failer);
+    }
+
+    #[Test]
+    public function fof_redis_queue_options_survive_the_switch_to_horizons_queue()
+    {
+        $this->extend(new Redis([
+            'host'  => getenv('REDIS_HOST') ?: '127.0.0.1',
+            'port'  => (int) (getenv('REDIS_PORT') ?: 6379),
+            'queue' => ['retry_after' => 300, 'after_commit' => true],
+        ]));
+
+        $queue = $this->app()->getContainer()->make('flarum.queue.connection')->getDriver();
+
+        $this->assertSame(300, (new \ReflectionProperty($queue, 'retryAfter'))->getValue($queue));
+        $this->assertTrue((new \ReflectionProperty($queue, 'dispatchAfterCommit'))->getValue($queue));
+    }
+
+    #[Test]
+    public function queue_options_come_from_the_queues_own_redis_configuration()
+    {
+        $redis = [
+            'host' => getenv('REDIS_HOST') ?: '127.0.0.1',
+            'port' => (int) (getenv('REDIS_PORT') ?: 6379),
+        ];
+
+        $this->extend(
+            (new Redis($redis + ['queue' => ['retry_after' => 300]]))->disable(['cache']),
+            (new Redis($redis + ['database' => 12]))->disable(['queue'])
+        );
+
+        $queue = $this->app()->getContainer()->make('flarum.queue.connection')->getDriver();
+
+        $this->assertSame(300, (new \ReflectionProperty($queue, 'retryAfter'))->getValue($queue));
+    }
+
+    /**
+     * The admin panel doesn't validate these, and could not be opened again to
+     * correct them if they stopped the forum from booting.
+     */
+    #[Test]
+    public function unusable_values_saved_in_the_admin_panel_are_ignored()
+    {
+        $this->setting('fof-horizon.email_concurrency', '0');
+        $this->setting('fof-horizon.memory_limit', '0');
+        $this->setting('fof-horizon.trim.failed', '0');
+
+        $this->assertSame(1, $this->supervisor('emails')['processes']);
+        $this->assertSame(64, $this->horizonConfig()['memory_limit']);
+        $this->assertSame(10080, $this->horizonConfig()['trim']['failed']);
+    }
+
+    #[Test]
+    public function the_environment_wins_over_config_php_for_the_master_memory_limit()
+    {
+        $this->config('horizon', ['memory_limit' => 256]);
+
+        putenv('REDIS_HORIZON_MEMORY_LIMIT=512');
+
+        try {
+            $this->assertSame(512, $this->horizonConfig()['memory_limit']);
+        } finally {
+            putenv('REDIS_HORIZON_MEMORY_LIMIT');
+        }
+    }
+
+    #[Test]
+    public function the_extender_can_still_set_the_master_memory_limit()
+    {
+        $this->extend((new Horizon())->config(['memory_limit' => 300]));
+
+        $this->assertSame(300, $this->horizonConfig()['memory_limit']);
+    }
+
+    #[Test]
+    public function the_master_memory_limit_applies_with_a_raw_config()
+    {
+        $this->extend((new Horizon())->useRawConfig(['mine' => ['connection' => 'redis', 'queue' => ['default']]]));
+        $this->setting('fof-horizon.memory_limit', '256');
+
+        $this->assertSame(256, $this->horizonConfig()['memory_limit']);
+    }
+
+    /**
+     * The settings page submits every value that differs from the registered
+     * one, so without a default an untouched field is saved with any other.
+     */
+    #[Test]
+    public function email_concurrency_has_a_registered_default()
+    {
+        $this->assertSame('', $this->app()->getContainer()->make(SettingsRepositoryInterface::class)->get('fof-horizon.email_concurrency'));
     }
 }

@@ -13,9 +13,9 @@
 
 namespace FoF\Horizon\Api;
 
+use Illuminate\Contracts\Bus\Dispatcher;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Laravel\Horizon\Jobs\MonitorTag as MonitorTagJob;
-use Laravel\Horizon\RedisQueue;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -23,7 +23,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 class MonitorTag implements RequestHandlerInterface
 {
     public function __construct(
-        public RedisQueue $queue
+        public Dispatcher $bus
     ) {
     }
 
@@ -31,7 +31,7 @@ class MonitorTag implements RequestHandlerInterface
     {
         $tag = $request->getParsedBody()['tag'];
 
-        $this->queue->push(new MonitorTagJob($tag));
+        $this->bus->dispatch(new MonitorTagJob($tag));
 
         return new EmptyResponse();
     }

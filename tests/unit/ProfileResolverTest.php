@@ -70,9 +70,8 @@ class ProfileResolverTest extends TestCase
         $resolved = $this->resolver(['REDIS_HORIZON_LONG_MAX_PROCESSES' => '1'])
             ->resolve($long);
 
-        // long carries nice/balanceMaxShift/retry_after as arbitrary keys.
         $this->assertSame(10, $resolved['nice']);
-        $this->assertSame(1800, $resolved['retry_after']);
+        $this->assertSame(1, $resolved['balanceMaxShift']);
         $this->assertSame('simple', $resolved['balance']);
     }
 
